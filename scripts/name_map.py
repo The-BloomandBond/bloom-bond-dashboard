@@ -140,7 +140,7 @@ def validate(rows, codes, notion_rows, notion_cols, known_ids=None):
         else:
             valid[aid] = new
             if known_ids is not None and aid not in known_ids:
-                problems.append((line, aid, "WARNING: Ad ID not in the dashboard's Meta data (no spend since Sep 5?) — applied anyway"))
+                problems.append((line, aid, "WARNING: Ad ID not in the dashboard's Meta data (no spend since Apr 1?) — applied anyway"))
     return valid, problems
 
 
@@ -166,7 +166,7 @@ def main():
     if tw:
         tot = sum(s for _, s in tw.values()) or 1
         mapped = sum(tw[a][1] for a in valid if a in tw)
-        lines += ["", f"- Spend covered by valid mappings (Sep 5 → latest pull): ${mapped:,.0f} ({mapped / tot:.1%})"]
+        lines += ["", f"- Spend covered by valid mappings (Apr 1 → latest pull): ${mapped:,.0f} ({mapped / tot:.1%})"]
     out = ROOT / "reports" / "name_map_report.md"
     out.parent.mkdir(exist_ok=True)
     out.write_text("\n".join(lines) + "\n")

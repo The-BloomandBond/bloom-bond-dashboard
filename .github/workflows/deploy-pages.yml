@@ -26,9 +26,15 @@ jobs:
       go: ${{ steps.age.outputs.go }}
     steps:
       - id: age
+        env:
+          # owner/repo, e.g. The-BloomandBond/bloom-bond-dashboard. The Pages
+          # hostname is the owner lowercased.
+          REPOSITORY: ${{ github.repository }}
         run: |
           if [ "${{ github.event_name }}" != "schedule" ]; then echo "go=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          ts=$(curl -fsS "https://deniskims11.github.io/bloom-bond-dashboard/data/latest.json?t=$(date +%s)" \
+          owner=$(printf '%s' "${REPOSITORY%%/*}" | tr '[:upper:]' '[:lower:]')
+          name=$(printf '%s' "${REPOSITORY#*/}" | tr '[:upper:]' '[:lower:]')
+          ts=$(curl -fsS "https://${owner}.github.io/${name}/data/latest.json?t=$(date +%s)" \
             | python3 -c "import json,sys,datetime;print(int(datetime.datetime.fromisoformat(json.load(sys.stdin)['generated_at']).timestamp()))" || echo 0)
           age=$(( $(date +%s) - ${ts:-0} ))
           echo "live data age: $((age / 60)) min"
@@ -68,6 +74,10 @@ jobs:
           node-version: '22'
       - run: npm ci --no-audit --no-fund
       - run: npm run build
+        env:
+          # Baked into the Data Clean Up mappings fetch and Contents API push.
+          # Actions also exports GITHUB_REPOSITORY; vite.config.js reads either.
+          VITE_GITHUB_REPOSITORY: ${{ github.repository }}
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -3,6 +3,7 @@ import SpendMix from "./SpendMix.jsx";
 import NvpLedger from "./NvpLedger.jsx";
 import Attribution from "./Attribution.jsx";
 import { openExternal, adsManagerUrl } from "./links.js";
+import { GITHUB_REPOSITORY, mappingsRawUrl } from "./githubRepo.js";
 import AdPreview, { PlayBadge, playable } from "./AdPreview.jsx";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -719,7 +720,7 @@ export default function Dashboard() {
     // Mappings are owned by GitHub (data/mappings.json) — fetch fresh every
     // load. The cache-buster prevents raw.githubusercontent.com's ~5 min CDN
     // cache from serving stale data right after a Save.
-    fetch(`https://raw.githubusercontent.com/deniskims11/bloom-bond-dashboard/main/data/mappings.json?t=${Date.now()}`)
+    fetch(mappingsRawUrl())
       .then(r => r.ok ? r.json() : {})
       .then(m => setMappings(m || {}))
       .catch(() => setMappings({}));
@@ -972,7 +973,7 @@ export default function Dashboard() {
 
   const pushToGithub = async (pat) => {
     setSaveState({ status: "saving", msg: "Pushing to GitHub…" });
-    const repo = "deniskims11/bloom-bond-dashboard";
+    const repo = GITHUB_REPOSITORY;
     const path = "data/mappings.json";
     const api = `https://api.github.com/repos/${repo}/contents/${path}`;
     const headers = { Authorization: `token ${pat.trim()}`, Accept: "application/vnd.github+json" };

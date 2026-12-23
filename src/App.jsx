@@ -1385,11 +1385,10 @@ export default function Dashboard() {
                 <div style={{ fontSize: 11, color: "#1e3a5f", lineHeight: 1.5 }}>
                   {launchSet ? (<>
                     <strong>How these are counted.</strong> A launch is a <strong>net-new concept</strong> (one Notion card number; ads without one count by name),
-                    placed in the month its first ad was <strong>created in Meta</strong> ("Date created", all three ad accounts). Every published concept counts, spend or not;
+                    placed in the month of its earliest launch date, across all three ad accounts. Through {manifest.launches_export_end} that date is the ad's Meta "Date created". After that, new ads use the <strong>ad set creation time</strong> from the SyncWith sheet, because the ad's own creation date is not in that sheet. Every published concept counts, spend or not;
                     variants, duplicates and later copies of the same concept are not counted again. Thresholds use the concept's total Meta-reported spend
-                    (Ads Manager export through {manifest.launches_export_end}, plus Triple Whale spend after that).
+                    (Ads Manager export through {manifest.launches_export_end}, plus later spend).
                     <strong> Efficient</strong> = spent $1K+ and beat the account NCROAS ({(BASELINE.ncroas).toFixed(2)}x); months tagged <strong>META</strong> predate the Triple Whale window, so they have no Efficient figure.
-                    New concepts created after {manifest.launches_export_end} appear once the Meta list is refreshed. That list updates on a refresh that can read Meta. Until then, later months stay empty.
                   </>) : (<>
                   <strong>How these are counted.</strong> A launch is a creative whose first-ever spend day falls inside the window and that is at least {manifest.mature_days ?? 14} days old,
                   so carry-over ads ({fmtNum(ads.filter(a => a.carry_over).length)}) and ads too new to judge ({fmtNum(ads.filter(a => !a.carry_over && a.mature === false).length)}) are left out.

@@ -41,7 +41,7 @@ These files are committed. The hourly job does not push them back, except that a
 | `mappings.json` | Dimension renames from the Data Clean Up tab. The browser loads this file from the repository on every visit (`raw.githubusercontent.com`) and applies it on top of the manifest. Save pushes it through the GitHub Contents API. |
 | `notion_attributes.json` | Snapshot of the Notion B&B Ads database. The build joins these attributes onto creatives. |
 | `meta_history.json` | One-off Ads Manager export (`scripts/meta_history.py`): launch month and spend from before the reporting window, used for win-rate cohorts. |
-| `meta_created.json` | Meta date created and lifetime spend. The committed file is the seed; a successful Meta pull refreshes it on the runner. |
+| `meta_created.json` | Meta date created and lifetime spend. The committed file is the seed; a successful Meta pull refreshes it on the runner. Ads missing from that list can be added from the SyncWith `Win_rate` sheet with `scripts/win_rate_sheet.py`. Those added ads use ad set creation time. |
 
 Revenue / ROAS / purchases are Meta-reported, 7-day click / 1-day view. New-customer revenue, NCROAS, pixel revenue, and new-visitor share are the Triple Whale pixel. The default new-customer lens is Triple Attribution + Views, 7-day. A toggle switches those figures to Triple Attribution, lifetime.
 

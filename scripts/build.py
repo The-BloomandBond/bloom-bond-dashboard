@@ -429,8 +429,11 @@ def concept_key(name, codes, legacy):
 def launch_records(ads, days, codes, legacy, notion):
     """Launch win-rate cohorts from Meta's ad list (data/meta_created.json):
     one record per net-new concept, dated by the earliest Meta "Date created" of
-    any of its ads, whether or not it ever spent. Spend for the thresholds is the
-    Meta-reported spend in the export plus Triple Whale spend after it."""
+    any of its ads, whether or not it ever spent. Ads added later from the
+    SyncWith sheet use ad set creation time, and only when the concept is not
+    already in the Meta list. Spend for the thresholds is the Meta-reported
+    spend in the export plus Triple Whale spend after it. Sheet ads already
+    carry their later Meta spend, so that spend is not added again."""
     path = ROOT / "data" / "meta_created.json"
     if not path.exists():
         return [], None
@@ -440,18 +443,36 @@ def launch_records(ads, days, codes, legacy, notion):
     recs = defaultdict(list)
     for a in ads:
         recs[a["batch_no"]].append(a)
-    g = defaultdict(lambda: {"c": "9999", "s": 0.0, "n": 0, "names": set()})
+    g = defaultdict(lambda: {"c": "9999", "s": 0.0, "n": 0, "names": set(), "seed": False})
     import name_map
-    for r in mc["ads"]:
-        if name_map.is_flexible(r["n"]):
-            continue  # several concepts in one ad: not a net-new concept launch
+    # Ads already dated by Meta keep that date. Sheet ads only date a concept
+    # that the Meta list does not already cover, and their sheet spend is the
+    # Meta spend after the export, so that spend is not added again from Triple Whale.
+    seed_ads, sheet_ads = set(), set()
+    rows = [r for r in mc["ads"] if not name_map.is_flexible(r["n"])]
+    for r in rows:
+        if r.get("src") == "adset":
+            continue
         k = concept_key(r["n"], codes, legacy)
         t = g[k]
+        t["seed"] = True
+        seed_ads.add((r["a"].replace("act_", ""), clean(r["n"])))
         t["c"] = min(t["c"], r["c"]); t["s"] += r["s"]; t["n"] += 1; t["names"].add(clean(r["n"]))
+    sheet_ads = {(r["a"].replace("act_", ""), clean(r["n"])) for r in rows if r.get("src") == "adset"} - seed_ads
+    for r in rows:
+        if r.get("src") != "adset":
+            continue
+        k = concept_key(r["n"], codes, legacy)
+        t = g[k]
+        if not t["seed"]:
+            t["c"] = min(t["c"], r["c"])
+        t["s"] += r["s"]; t["n"] += 1; t["names"].add(clean(r["n"]))
     out = []
     for k, t in g.items():
         rs = recs.get(k, [])
-        later = sum(x[1] for a in rs for x in a["dd"] if x[0] in after)
+        later = sum(x[1] for a in rs
+                    if (str(a.get("ad_account") or "").replace("act_", ""), clean(a.get("ad_name"))) not in sheet_ads
+                    for x in a["dd"] if x[0] in after)
         tw_spend = sum(a["metrics"].get("nc_spend", a["metrics"]["spend"]) for a in rs)
         nc = sum(a["metrics"].get("nc_rev_adj") or a["metrics"]["nc_rev"] for a in rs)
         nc_life = sum((a["metrics"].get("nc_rev_life_adj") if a["metrics"].get("nc_rev_life_adj") is not None
@@ -831,7 +852,7 @@ def build(ads_path, weekly_path, defs_path, legacy_path, start, end, daily_path=
             f"key:value names (mapped onto the new Concept / Reason / Angle sheet), {share('untagged'):.0%} unrecognised. "
             "Revenue, ROAS and purchases are Meta-reported (7-day click / 1-day view); new-customer figures "
             "are the Triple Whale pixel (Triple Attribution + Views, 7-day window), the closest Triple Whale lens to Meta's. "
-            "Launch dates are each concept's Meta \"Date created\" (earliest ad of its Notion card number)."
+            "Launch dates are each concept's Meta \"Date created\" through the export, then the ad set creation time for ads the SyncWith sheet adds."
         ),
         "ad_count": len(ads),
         "ads": ads,

@@ -226,7 +226,7 @@ def load_notion(codes):
         r = dict(zip(d["cols"], r))
         rec = {
             "concept": look("concepts", r["concept"]), "reason": look("reason", r["reason"]),
-            "angle": look("angles", r["angle"]) if r["angle"] not in ("OFFER", "TEST") else r["angle"].title(),
+            "angle": look("angles", r["angle"]) if (r["angle"] or "").upper() not in ("OFFER", "TEST") else (r["angle"] or "").title(),
             "avatar": (r["avatar"] or "").split("|")[0] or None, "type": look("type", r["type"]),
             "format": look("formats", r["format"]), "origin": look("origin", r["origin"]) if r["origin"] != "NA" else "N/A",
             "awareness_stage": look("awareness stage", r["awareness"]), "profile": r["profile"] or None,
@@ -454,6 +454,8 @@ def launch_records(ads, days, codes, legacy, notion):
         later = sum(x[1] for a in rs for x in a["dd"] if x[0] in after)
         tw_spend = sum(a["metrics"].get("nc_spend", a["metrics"]["spend"]) for a in rs)
         nc = sum(a["metrics"].get("nc_rev_adj") or a["metrics"]["nc_rev"] for a in rs)
+        nc_life = sum((a["metrics"].get("nc_rev_life_adj") if a["metrics"].get("nc_rev_life_adj") is not None
+                       else a["metrics"].get("nc_rev_life")) or 0 for a in rs)
         top = max(rs, key=lambda a: a["metrics"]["spend"]) if rs else {}
         card = notion.get(k) or {}
         attr = lambda f: top.get(f) or card.get(f)
@@ -464,7 +466,8 @@ def launch_records(ads, days, codes, legacy, notion):
             "meta_ads": t["n"], "names": len(t["names"]),
             "format": attr("format"), "type": attr("type"), "strategist": attr("strategist") or card.get("writer"),
             "concept": attr("concept"), "reason": attr("reason"), "angle": attr("angle"),
-            "metrics": {"spend": round(spend, 2), "ncroas": round(nc / tw_spend, 4) if tw_spend and nc else None},
+            "metrics": {"spend": round(spend, 2), "ncroas": round(nc / tw_spend, 4) if tw_spend and nc else None,
+                        "ncroas_life": round(nc_life / tw_spend, 4) if tw_spend and nc_life else None},
         })
     out.sort(key=lambda x: x["launch_date"])
     return out, end
@@ -497,9 +500,14 @@ def build(ads_path, weekly_path, defs_path, legacy_path, start, end, daily_path=
     VALID = {"concept": "concepts", "reason": "reason", "angle": "angles", "format": "formats",
              "type": "type", "origin": "origin"}
     extra_ok = {"angle": {"offer", "test"}, "origin": {"n/a"}}
+    # ABC is the compliance-safe reason code for GLP-1. OFFER / Offer are the same angle.
+    aliases = {"reason": {"abc": "GLP-1"}, "angle": {"offer": "Offer", "test": "Test"}}
     def valid(dim, v):
         if not v:
             return None
+        alias = aliases.get(dim, {}).get(v.lower())
+        if alias:
+            return alias
         ok = names.get(VALID[dim], {})
         return ok.get(v.lower()) or (v if v.lower() in extra_ok.get(dim, set()) else None)
     legacy = json.loads(pathlib.Path(legacy_path).read_text())
@@ -535,6 +543,7 @@ def build(ads_path, weekly_path, defs_path, legacy_path, start, end, daily_path=
                 adj[d] = (float(fac), float(ofac))
     didx = {d: i for i, d in enumerate(days)}
     DD = ["spend", "meta_rev", "meta_conv", "nc_rev", "nc_orders", "nv", "vis", "imps", "clk", "px_rev", "px_orders"]
+    has_life = bool(daily) and any("nc_rev_life" in r for rows in daily.values() for r in rows[:1])
 
     global FORMAT_CODES
     FORMAT_CODES = {v.lower(): v for v in names.get("formats", {}).values()}
@@ -660,7 +669,7 @@ def build(ads_path, weekly_path, defs_path, legacy_path, start, end, daily_path=
                 v = wk[widx[w["week"]]]
                 v[0] += num(w["spend"]); v[1] += num(w["meta_rev"]); v[2] += num(w["nc_rev"]); v[3] += num(w["nc_orders"])
 
-        dd = defaultdict(lambda: [0.0] * (len(DD) + 2))
+        dd = defaultdict(lambda: [0.0] * (len(DD) + 2 + (4 if has_life else 0)))
         for r in rs:
             for x in daily.get(r["ad_id"], []):
                 v = dd[didx[x["date"]]]
@@ -669,6 +678,11 @@ def build(ads_path, weekly_path, defs_path, legacy_path, start, end, daily_path=
                 fac, ofac = adj.get(x["date"], (1.0, 1.0))
                 v[len(DD)] += num(x["nc_rev"]) * fac
                 v[len(DD) + 1] += num(x["nc_orders"]) * ofac
+                if has_life:
+                    v[len(DD) + 2] += num(x.get("nc_rev_life"))
+                    v[len(DD) + 3] += num(x.get("nc_orders_life"))
+                    v[len(DD) + 4] += num(x.get("nc_rev_life")) * fac
+                    v[len(DD) + 5] += num(x.get("nc_orders_life")) * ofac
 
         wk_nc = defaultdict(float)  # week index -> spend on new-customer days
         wmap = {w: i for w, i in widx.items()}
@@ -705,6 +719,10 @@ def build(ads_path, weekly_path, defs_path, legacy_path, start, end, daily_path=
             "ctr": round(clicks / imps * 100, 3) if imps else None,
             "nc_rev_adj": round(sum(v[len(DD)] for v in dd.values()), 2) if adj else None,
             "nc_txns_adj": round(sum(v[len(DD) + 1] for v in dd.values()), 1) if adj else None,
+            "nc_rev_life": round(sum(v[len(DD) + 2] for v in dd.values()), 2) if has_life else None,
+            "nc_txns_life": round(sum(v[len(DD) + 3] for v in dd.values()), 1) if has_life else None,
+            "nc_rev_life_adj": round(sum(v[len(DD) + 4] for v in dd.values()), 2) if has_life and adj else None,
+            "nc_txns_life_adj": round(sum(v[len(DD) + 5] for v in dd.values()), 1) if has_life and adj else None,
             "spend_d14": round(s14, 2), "nc_rev_d14": round(n14, 2),
             # Day-0-13 NCROAS only for launches inside the new-customer data.
             "ncroas_d14": round(n14 / s14, 4) if s14 and d and d >= NC_START else None,
@@ -740,7 +758,8 @@ def build(ads_path, weekly_path, defs_path, legacy_path, start, end, daily_path=
                               "Launched in window" if mature else f"Too new (< {MATURE_DAYS} days)"),
             "meta_ad_ids": [r["ad_id"] for r in rs][:5], "metrics": metrics,
             # [dayIdx, spend, meta_rev, meta_conv, nc_rev, nc_orders, new_visitors, visitors,
-            #  impressions, clicks, pixel_rev, pixel_orders, nc_rev_adj, nc_orders_adj]
+            #  impressions, clicks, pixel_rev, pixel_orders, nc_rev_adj, nc_orders_adj,
+            #  nc_rev_life, nc_orders_life, nc_rev_life_adj, nc_orders_life_adj]
             "dd": [[k] + [round(x, 2) for x in v] for k, v in sorted(dd.items())],
             "wk": [[k, round(v[0], 2), round(v[1], 2), round(v[2], 2), v[3], round(wk_nc.get(k, 0.0), 2)]
                    for k, v in sorted(wk.items())],
@@ -800,8 +819,11 @@ def build(ads_path, weekly_path, defs_path, legacy_path, start, end, daily_path=
         "ad_accounts": sorted({a["ad_account"] for a in ads if a["ad_account"]}),
         "weeks": weeks, "days": days, "mature_days": MATURE_DAYS,
         "baseline": {"roas": round(meta / tot, 4), "ncroas": round(nc / nc_tot, 4),
-                     "ncroas_adj": round(sum(a["metrics"].get("nc_rev_adj") or 0 for a in ads) / nc_tot, 4) if adj else None},
+                     "ncroas_adj": round(sum(a["metrics"].get("nc_rev_adj") or 0 for a in ads) / nc_tot, 4) if adj else None,
+                     "ncroas_life": round(sum(a["metrics"].get("nc_rev_life") or 0 for a in ads) / nc_tot, 4) if has_life else None,
+                     "ncroas_life_adj": round(sum(a["metrics"].get("nc_rev_life_adj") or 0 for a in ads) / nc_tot, 4) if has_life and adj else None},
         "has_nc_adj": bool(adj),
+        "has_nc_life": has_life,
         "scope_note": (
             f"Every Meta ad that spent {start} → {end}, rolled up to {len(ads):,} creatives. "
             f"{share('notion'):.0%} of spend carries the new attributes from Notion (matched by batch number), "
@@ -878,8 +900,9 @@ def build_attribution(ads_path, daily_path, days):
         r = dict(zip(cols, l.split(";")))
         if r["date"] not in didx:
             continue
-        per_ad[r["ad_id"]][didx[r["date"]]] = [num(r[k]) for k in
-            ("spend", "meta_rev", "meta_conv", "px_rev", "px_orders", "imps", "clk", "nc_rev", "nc_orders", "nv", "vis")]
+        per_ad[r["ad_id"]][didx[r["date"]]] = [num(r.get(k)) for k in
+            ("spend", "meta_rev", "meta_conv", "px_rev", "px_orders", "imps", "clk", "nc_rev", "nc_orders", "nv", "vis",
+             "nc_rev_life", "nc_orders_life")]
     tw_ids = {}
     ip = raw / "tw_ids.csv"
     if ip.exists():
@@ -926,7 +949,7 @@ def build_attribution(ads_path, daily_path, days):
         "tw_label": "Triple Whale pixel, Triple Attribution + Views, 7-day",
         "note": "Triple Whale pixel revenue before Oct 19 is undercounted (checkout fix).",
         "fields": ["spend", "meta_rev", "meta_conv", "px_rev", "px_orders", "imps", "clk", "nc_rev", "nc_orders",
-                   "lpv", "view", "atc", "ic", "nv", "vis"],
+                   "lpv", "view", "atc", "ic", "nv", "vis", "nc_rev_life", "nc_orders_life"],
     }
 
 

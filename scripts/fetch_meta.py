@@ -76,8 +76,11 @@ def call(path, token, params=None, method="GET", tries=6):
             if too_big:
                 # Retrying the same request can't help; pages() asks for smaller pages.
                 raise MetaError(f"TOO_BIG HTTP {e.code}: {err.get('message')}")
-            if (err.get("code") in RETRY_CODES or e.code >= 500) and attempt < tries - 1:
-                time.sleep(30 * (attempt + 1))
+            rate_limited = "too many calls" in (err.get("message") or "").lower()
+            if (err.get("code") in RETRY_CODES or e.code >= 500 or rate_limited) and attempt < tries - 1:
+                wait = 60 * (attempt + 1) if rate_limited else 30 * (attempt + 1)
+                print(f"    Meta: retrying in {wait}s ({err.get('message') or e.code})")
+                time.sleep(wait)
                 continue
             # Never echo the request URL: it carries the token.
             raise MetaError(f"HTTP {e.code}: {err.get('message') or body[:300]}")
@@ -240,7 +243,7 @@ def main():
                     "fields": "id,name,created_time,effective_status,adset{id,name},campaign{id,name},"
                               "creative{object_story_spec,asset_feed_spec,link_url,object_url}",
                     "filtering": json.dumps([{"field": "effective_status", "operator": "IN", "value": ALL_STATUSES}]),
-                    "limit": 200}):
+                    "limit": 100}):
                 ads[r["id"]] = {
                     "name": r.get("name", ""), "adset": (r.get("adset") or {}).get("name", ""),
                     "campaign": (r.get("campaign") or {}).get("name", ""), "account": act.split("_")[1],

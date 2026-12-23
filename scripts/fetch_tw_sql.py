@@ -43,7 +43,11 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 # only the default (lifetime) rows.
 WHERE = ("channel = 'facebook-ads' AND model = 'Triple Attribution + Views' "
          "AND attribution_window = '7_days'")
+# Reporting default in Triple Whale: Triple Attribution, lifetime window.
+WHERE_LIFE = ("channel = 'facebook-ads' AND model = 'Triple Attribution' "
+              "AND attribution_window = 'lifetime'")
 DAILY = ["spend", "meta_rev", "meta_conv", "nc_rev", "nc_orders", "nv", "vis", "imps", "clk", "px_rev", "px_orders"]
+DAILY_LIFE = ["nc_rev_life", "nc_orders_life"]
 
 
 def sql(query, start, end, key, tries=4):
@@ -169,6 +173,45 @@ def main():
         daily += rows
         d = ce + timedelta(days=1)
 
+    # Second new-customer lens for the dashboard toggle. A failure here leaves
+    # the default 7-day figures in place and hides the toggle.
+    life = {}
+    try:
+        d = start
+        while d <= end:
+            ce = min(d + timedelta(days=CHUNK_DAYS - 1), end)
+            rows = sql(f"""
+                SELECT ad_id, toString(event_date) AS d,
+                       sum(new_customer_order_revenue) AS nc_rev_life,
+                       sum(new_customer_orders) AS nc_orders_life
+                FROM pixel_joined_tvf()
+                WHERE {WHERE_LIFE} AND event_date BETWEEN '{d}' AND '{ce}'
+                GROUP BY ad_id, d
+                HAVING nc_rev_life > 0 OR nc_orders_life > 0""", d.isoformat(), ce.isoformat(), key)
+            for r in rows:
+                life[(str(r["ad_id"]), r["d"][:10])] = r
+            print(f"  lifetime NC {d} → {ce}: {len(rows)} rows")
+            d = ce + timedelta(days=1)
+    except SystemExit as err:
+        print(f"WARNING lifetime new-customer pull skipped ({err})")
+        life = {}
+    if life:
+        seen = set()
+        for r in daily:
+            key_d = (str(r["ad_id"]), r["d"][:10])
+            hit = life.get(key_d) or {}
+            r["nc_rev_life"] = f(hit.get("nc_rev_life"))
+            r["nc_orders_life"] = f(hit.get("nc_orders_life"))
+            seen.add(key_d)
+        for key_d, hit in life.items():
+            if key_d in seen:
+                continue
+            r = {k: 0.0 for k in DAILY}
+            r.update(ad_id=key_d[0], d=key_d[1], nc_rev_life=f(hit.get("nc_rev_life")),
+                     nc_orders_life=f(hit.get("nc_orders_life")))
+            daily.append(r)
+        DAILY.extend(DAILY_LIFE)
+
     meta = sql(f"""
         SELECT ad_id, argMax(ad_name, event_date) AS ad_name, argMax(adset_name, event_date) AS adset,
                argMax(campaign_name, event_date) AS campaign, toString(argMax(account_id, event_date)) AS account
@@ -266,6 +309,8 @@ def main():
     cols = ["ad_id", "ad_name", "adset_name", "campaign_name", "account_id", "spend", "impressions", "clicks",
             "meta_rev", "meta_conv", "pixel_rev", "pixel_orders", "nc_rev", "nc_orders", "new_visitors",
             "visitors", "first_day", "spend_d14", "nc_rev_d14", "image_url", "dest_url"]
+    if "nc_rev_life" in DAILY:
+        cols += ["nc_rev_life", "nc_orders_life"]
     clean = lambda v: str(v or "").replace("\t", " ").replace("\n", " ")
     with open(out / "tw_ads.tsv", "w") as fh:
         fh.write("\t".join(cols) + "\n")
@@ -285,7 +330,8 @@ def main():
                                 clean(n.get("account"))] +
                                [fmt(t[k]) for k in ("spend", "imps", "clk", "meta_rev", "meta_conv", "px_rev",
                                                     "px_orders", "nc_rev", "nc_orders", "nv", "vis")] +
-                               [fd, fmt(s14), fmt(n14), clean(l.get("image_url")), clean(meta_urls.get(ad))]) + "\n")
+                               [fd, fmt(s14), fmt(n14), clean(l.get("image_url")), clean(meta_urls.get(ad))] +
+                               ([fmt(t["nc_rev_life"]), fmt(t["nc_orders_life"])] if "nc_rev_life" in DAILY else [])) + "\n")
 
     print(f"spend ${sum(f(r['spend']) for r in daily):,.0f} across {len(by_ad)} ads")
     if not a.no_build:

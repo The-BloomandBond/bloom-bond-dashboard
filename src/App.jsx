@@ -22,6 +22,9 @@ const fmtPct = (n) => n == null ? "—" : `${Number(n).toFixed(1)}%`;
 const fmtPct2 = (n) => n == null ? "—" : `${Number(n).toFixed(2)}%`;
 const fmtUsd2 = (n) => n == null ? "—" : `$${Number(n).toFixed(2)}`;
 const fmtUsd0 = (n) => n == null ? "—" : `$${Number(n).toFixed(0)}`;
+const refreshedEt = (iso) => iso
+  ? `${new Date(iso).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} ET`
+  : "—";
 const cvrOf = (a) => a.metrics.clicks ? (a.metrics.txns / a.metrics.clicks) * 100 : null;
 
 const MAX_AN_RULES = 8;
@@ -135,7 +138,7 @@ function periodAds(ads, days, startYy, endYy) {
     let hasPx = false;
     for (const r of a.dd || []) {
       if (r[0] < lo || r[0] > hi) continue;
-      for (let j = 0; j < r.length - 1; j++) t[j] += r[j + 1];
+      for (let j = 0; j < Math.min(11, r.length - 1); j++) t[j] += r[j + 1];
       hasPx = hasPx || r.length > 10;
     }
     const [spend, rev, txns, nc_rev, nc_txns, nv, vis, imps, clicks] = t;
@@ -680,23 +683,43 @@ export default function Dashboard() {
   // Meta-reported revenue/orders on the Meta channel (see fetch_tw_sql.py);
   // "pixel" is TW as reported.
   const [ncLens, setNcLens] = useState("adjusted");
+  // Default stays Triple Attribution + Views, 7-day. The other option is the
+  // Triple Whale reporting default: Triple Attribution, lifetime.
+  const [ncModel, setNcModel] = useState("views7");
+  const lifeOn = ncModel === "lifetime" && !!manifest?.has_nc_life;
   const lensOn = ncLens === "adjusted" && !!manifest?.has_nc_adj;
-  const lensBaseline = manifest ? { ...manifest.baseline, ncroas: lensOn ? manifest.baseline.ncroas_adj : manifest.baseline.ncroas } : null;
+  const lensBaseline = manifest ? { ...manifest.baseline, ncroas: lifeOn
+    ? (lensOn ? manifest.baseline.ncroas_life_adj : manifest.baseline.ncroas_life)
+    : (lensOn ? manifest.baseline.ncroas_adj : manifest.baseline.ncroas) } : null;
   const lensAds = useMemo(() => {
     const src = manifest?.ads ?? [];
-    if (!lensOn) return src;
     return src.map(a => {
-      const m = a.metrics; const nc = m.nc_rev_adj ?? m.nc_rev, nco = m.nc_txns_adj ?? m.nc_txns;
-      return { ...a,
-        // The reallocated new-customer orders are real orders, so they join the pixel totals too.
-        metrics: { ...m, nc_rev: nc, nc_txns: nco, ncroas: (m.nc_spend ?? m.spend) ? nc / (m.nc_spend ?? m.spend) : null, nccpa: nco ? (m.nc_spend ?? m.spend) / nco : null,
-          pixel_rev: (m.pixel_rev || 0) + (nc - (m.nc_rev || 0)), pixel_txns: (m.pixel_txns || 0) + (nco - (m.nc_txns || 0)),
-          pct_new: ((m.pixel_txns || 0) + (nco - (m.nc_txns || 0))) ? (nco / ((m.pixel_txns || 0) + (nco - (m.nc_txns || 0)))) * 100 : null },
-        dd: (a.dd || []).map(r => (r.length > 13
-          ? [r[0], r[1], r[2], r[3], r[12], r[13], r[6], r[7], r[8], r[9], r[10] + (r[12] - r[4]), r[11] + (r[13] - r[5]), r[12], r[13]]
-          : r)) };
+      const m0 = a.metrics || {};
+      const rawNc = lifeOn ? (m0.nc_rev_life ?? 0) : (m0.nc_rev || 0);
+      const rawNco = lifeOn ? (m0.nc_txns_life ?? 0) : (m0.nc_txns || 0);
+      const nc = lensOn ? ((lifeOn ? m0.nc_rev_life_adj : m0.nc_rev_adj) ?? rawNc) : rawNc;
+      const nco = lensOn ? ((lifeOn ? m0.nc_txns_life_adj : m0.nc_txns_adj) ?? rawNco) : rawNco;
+      const dd = (a.dd || []).map(r => {
+        let ncDay = lifeOn && r.length > 15 ? r[14] : r[4];
+        let ncoDay = lifeOn && r.length > 15 ? r[15] : r[5];
+        let ncAdj = lifeOn && r.length > 17 ? r[16] : r[12];
+        let ncoAdj = lifeOn && r.length > 17 ? r[17] : r[13];
+        if (lensOn && ncAdj != null) { ncDay = ncAdj; ncoDay = ncoAdj; }
+        const pxRev = (r[10] || 0) + (lensOn ? (ncDay - (lifeOn && r.length > 15 ? r[14] : r[4])) : 0);
+        const pxTxns = (r[11] || 0) + (lensOn ? (ncoDay - (lifeOn && r.length > 15 ? r[15] : r[5])) : 0);
+        return [r[0], r[1], r[2], r[3], ncDay, ncoDay, r[6], r[7], r[8], r[9], pxRev, pxTxns, ncAdj, ncoAdj];
+      });
+      const pxBumpRev = lensOn ? (nc - rawNc) : 0;
+      const pxBumpTxns = lensOn ? (nco - rawNco) : 0;
+      const pxRev = (m0.pixel_rev || 0) + pxBumpRev;
+      const pxTxns = (m0.pixel_txns || 0) + pxBumpTxns;
+      const ncSpend = m0.nc_spend ?? m0.spend;
+      return { ...a, dd, metrics: { ...m0, nc_rev: nc, nc_txns: nco,
+        ncroas: ncSpend ? nc / ncSpend : null, nccpa: nco ? ncSpend / nco : null,
+        pixel_rev: pxRev, pixel_txns: pxTxns,
+        pct_new: pxTxns ? (nco / pxTxns) * 100 : null } };
     });
-  }, [manifest, lensOn]);
+  }, [manifest, lensOn, lifeOn]);
   const [dateEnd, setDateEnd] = useState(null);
 
   // Global modal state (shared across tabs)
@@ -811,9 +834,17 @@ export default function Dashboard() {
       const recs = byBatch.get(l.batch_no) || [];
       const top = recs.reduce((x, y) => (!x || y.metrics.spend > x.metrics.spend ? y : x), null) || {};
       return { ...top, ...l, history: l.metrics.ncroas == null, variants: recs,
-        metrics: { ...(top.metrics || {}), spend: l.metrics.spend, ncroas: l.metrics.ncroas } };
+        metrics: { ...(top.metrics || {}), spend: l.metrics.spend, ncroas: lifeOn ? l.metrics.ncroas_life : l.metrics.ncroas } };
     });
-  }, [manifest, lensAds]);
+  }, [manifest, lensAds, lifeOn]);
+  const attrView = useMemo(() => {
+    const attr = manifest?.attr;
+    if (!attr || !lifeOn) return attr;
+    return { ...attr, tw_label: "Triple Whale pixel, Triple Attribution, lifetime",
+      ads: (attr.ads || []).map(ad => [ad[0], ad[1], ad[2], ad[3], ad[4],
+        (ad[5] || []).map(r => r.length > 17 ? [r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[16], r[17], r[10], r[11], r[12], r[13], r[14], r[15]] : r),
+        ad[6], ad[7]]) };
+  }, [manifest, lifeOn]);
   const wrData = useMemo(() => (launchSet ? winRate(launchSet, wrFormat, wrStrategist, true) : winRate(wrAds, wrFormat, wrStrategist)),
     [launchSet, wrAds, wrFormat, wrStrategist]);
   const strategistList = useMemo(
@@ -1067,7 +1098,8 @@ export default function Dashboard() {
   setBaseline(lensBaseline);
   if (manifest) setNcStart(manifest.days, manifest.nc_start);
   CMP.on = !!cmp && cmp.ads.length > 0; CMP.ads = cmp?.ads || []; CMP.label = cmp?.label || ""; CMP.cache = {};
-  if (lensOn) LBL.nc_sub = "Corrected: pre-Oct 19 pixel NC scaled to Meta-reported";
+  if (lifeOn) LBL.nc_sub = lensOn ? "Corrected: Triple Attribution, lifetime" : "TW pixel, Triple Attribution, lifetime";
+  else if (lensOn) LBL.nc_sub = "Corrected: pre-Oct 19 pixel NC scaled to Meta-reported";
   HAS_NV = (manifest.ads || []).some(a => a.metrics && a.metrics.visitors);
   const fromMaster = (manifest.source || "").startsWith("master-workbook");
 
@@ -1106,7 +1138,7 @@ export default function Dashboard() {
             <span style={{ width: 1, height: 30, background: "rgba(250,243,237,0.25)" }} />
             <div>
               <div style={{ fontFamily: "var(--font-heading)", fontSize: 22, fontWeight: 500, letterSpacing: -0.2, lineHeight: 1.1 }}>Creative Performance</div>
-              <div style={{ fontSize: 11, color: "rgba(250,243,237,0.65)", marginTop: 3, letterSpacing: 0.3 }}>Meta · Triple Whale · updated every 4 hours</div>
+              <div style={{ fontSize: 11, color: "rgba(250,243,237,0.65)", marginTop: 3, letterSpacing: 0.3 }}>Meta · Triple Whale · refreshes several times a day</div>
             </div>
           </div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -1114,7 +1146,7 @@ export default function Dashboard() {
               ["Data", `${manifest.period.start.slice(0, 10)} → ${manifest.period.end.slice(0, 10)}`],
               ["Creatives", ads.length.toLocaleString()],
               ["Attribution", "7DC / 1DV"],
-              ["Refreshed", new Date(manifest.generated_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })],
+              ["Refreshed", refreshedEt(manifest.generated_at)],
             ].map(([k, v]) => (
               <div key={k} style={{ background: "rgba(250,243,237,0.08)", border: "1px solid rgba(250,243,237,0.16)", borderRadius: 999, padding: "6px 12px", fontSize: 11 }}>
                 <span style={{ color: "rgba(250,243,237,0.6)", marginRight: 6 }}>{k}</span><span style={{ fontWeight: 600 }}>{v}</span>
@@ -1145,19 +1177,31 @@ export default function Dashboard() {
           setStart={setDateStart}
           setEnd={setDateEnd}
         />
-        {manifest.has_nc_adj && (
+        {(manifest.has_nc_adj || manifest.has_nc_life) && (
           <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "-6px 0 16px", flexWrap: "wrap" }}>
             <span style={{ fontSize: 11, fontWeight: 700, color: "var(--bb-muted)", letterSpacing: 0.3 }}>NEW-CUSTOMER NUMBERS</span>
+            {manifest.has_nc_life && (
+              <div style={{ display: "flex", gap: 3, background: "#fff", border: "1px solid var(--bb-line)", borderRadius: 8, padding: 2 }}>
+                {[["views7", "7-day + views"], ["lifetime", "Triple Attribution, lifetime"]].map(([k, l]) => (
+                  <button key={k} onClick={() => setNcModel(k)} style={{ padding: "4px 12px", border: "none", borderRadius: 6, cursor: "pointer", fontSize: 11, fontWeight: 600,
+                    background: ncModel === k ? "var(--bb-brown)" : "transparent", color: ncModel === k ? "#fff" : "var(--bb-muted)" }}>{l}</button>
+                ))}
+              </div>
+            )}
+            {manifest.has_nc_adj && (
             <div style={{ display: "flex", gap: 3, background: "#fff", border: "1px solid var(--bb-line)", borderRadius: 8, padding: 2 }}>
               {[["adjusted", "Corrected"], ["pixel", "Pixel only"]].map(([k, l]) => (
                 <button key={k} onClick={() => setNcLens(k)} style={{ padding: "4px 12px", border: "none", borderRadius: 6, cursor: "pointer", fontSize: 11, fontWeight: 600,
                   background: ncLens === k ? "var(--bb-brown)" : "transparent", color: ncLens === k ? "#fff" : "var(--bb-muted)" }}>{l}</button>
               ))}
             </div>
+            )}
             <span style={{ fontSize: 11, color: "var(--bb-muted)" }}>
               {lensOn
-                ? `Before the Oct 19 checkout fix the Triple Whale pixel missed part of Meta's orders. Corrected scales each day's pixel new-customer numbers up to what Meta reported that day (pixel's new-vs-returning split kept, Meta channel only); from Oct 19 the pixel is used as is. Account NCROAS ${manifest.baseline.ncroas_adj?.toFixed(2)}x corrected vs ${manifest.baseline.ncroas.toFixed(2)}x pixel.`
-                : `Triple Whale pixel as reported (Triple Attribution + Views, 7-day).`}
+                ? `${lifeOn ? "Triple Attribution, lifetime. " : "Triple Attribution + Views, 7-day. "}Before the Oct 19 checkout fix the Triple Whale pixel missed part of Meta's orders. Corrected scales each day's pixel new-customer numbers up to what Meta reported that day (pixel's new-vs-returning split kept, Meta channel only); from Oct 19 the pixel is used as is. Account NCROAS ${(lifeOn ? manifest.baseline.ncroas_life_adj : manifest.baseline.ncroas_adj)?.toFixed(2)}x corrected vs ${(lifeOn ? manifest.baseline.ncroas_life : manifest.baseline.ncroas)?.toFixed(2)}x pixel.`
+                : lifeOn
+                  ? `Triple Whale pixel as reported (Triple Attribution, lifetime), the same model and window as reporting.`
+                  : `Triple Whale pixel as reported (Triple Attribution + Views, 7-day).`}
             </span>
           </div>
         )}
@@ -1316,7 +1360,7 @@ export default function Dashboard() {
         )}
 
         {tab === "Attribution" && (
-          <Attribution attr={manifest.attr} days={manifest.days || []} start={isoOf(dateStart)} end={isoOf(dateEnd)} />
+          <Attribution attr={attrView} days={manifest.days || []} start={isoOf(dateStart)} end={isoOf(dateEnd)} />
         )}
 
         {tab === "Win Rate" && (
@@ -1345,7 +1389,7 @@ export default function Dashboard() {
                     variants, duplicates and later copies of the same concept are not counted again. Thresholds use the concept's total Meta-reported spend
                     (Ads Manager export through {manifest.launches_export_end}, plus Triple Whale spend after that).
                     <strong> Efficient</strong> = spent $1K+ and beat the account NCROAS ({(BASELINE.ncroas).toFixed(2)}x); months tagged <strong>META</strong> predate the Triple Whale window, so they have no Efficient figure.
-                    New concepts created after {manifest.launches_export_end} appear once the Meta list is refreshed.
+                    New concepts created after {manifest.launches_export_end} appear once the Meta list is refreshed. That list updates on a refresh that can read Meta. Until then, later months stay empty.
                   </>) : (<>
                   <strong>How these are counted.</strong> A launch is a creative whose first-ever spend day falls inside the window and that is at least {manifest.mature_days ?? 14} days old,
                   so carry-over ads ({fmtNum(ads.filter(a => a.carry_over).length)}) and ads too new to judge ({fmtNum(ads.filter(a => !a.carry_over && a.mature === false).length)}) are left out.

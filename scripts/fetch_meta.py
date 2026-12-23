@@ -4,7 +4,7 @@ dashboard's Meta-side metrics match Ads Manager instead of Triple Whale's copy.
 
     META_ACCESS_TOKEN=... python3 scripts/fetch_meta.py [--out raw/]
 
-Both ad accounts, ad level:
+All three ad accounts, ad level:
   raw/meta_daily.csv   ad_id;date;spend;meta_rev;meta_conv;imps;clk;link_clk;v3s;thru
                        per ad per day, CLEAN_START → today. Revenue / purchases use
                        the account's own attribution setting (7-day click, 1-day view),
@@ -34,7 +34,11 @@ from urllib.error import HTTPError, URLError
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 API = "https://graph.facebook.com/v23.0"
-ACCOUNTS = {"act_2138674693666259": "SLD Ad Acc 1", "act_1431743774796886": "AD ACC 6"}
+ACCOUNTS = {
+    "act_2138674693666259": "SLD Ad Acc 1",
+    "act_1431743774796886": "AD ACC 6",
+    "act_805669362399011": "Pinnacle",  # 5099 - V3 - PIN 1816 MUSA CC 01 - Pinnacle
+}
 CLEAN_START = "2026-04-01"
 CHUNK_DAYS = 7
 SETTLE_DAYS = 14  # Meta attribution (7-day click) has settled for days older than this

@@ -17,7 +17,7 @@ The date picker re-totals spend and the other metrics from daily rows. Win rates
 `scripts/fetch_tw_sql.py` posts to `https://api.triplewhale.com/api/v2/orcabase/api/sql` with header `x-api-key` (secret `TW_API_KEY`).
 
 - Shop: `6f36e3-2.myshopify.com`
-- Channel: `facebook-ads` (both Meta ad accounts)
+- Channel: `facebook-ads` (AD ACC 6, SLD Ad Acc 1, and Pinnacle)
 - Model and window, named in every query: `Triple Attribution + Views`, `7_days`. Without them the API returns lifetime rows.
 - A second pull stores `Triple Attribution` + `lifetime` new-customer numbers. The dashboard defaults to the 7-day model and can switch to the lifetime model used in reporting.
 
@@ -25,7 +25,7 @@ That pull supplies pixel revenue and orders, new-customer revenue and orders, an
 
 ### Meta Graph API
 
-`scripts/fetch_meta.py` calls the Marketing API (`graph.facebook.com` v23.0) with secret `META_ACCESS_TOKEN`. Spend, Meta-reported revenue and purchases (the ad account's own 7-day click / 1-day view attribution, the same figures as Ads Manager), impressions, and clicks replace Triple Whale's copy of those fields. The pull also rewrites `data/meta_created.json` in the runner (date created and lifetime spend). Days older than 14 days are cached in `raw/meta_cache` between workflow runs.
+`scripts/fetch_meta.py` calls the Marketing API (`graph.facebook.com` v23.0) with secret `META_ACCESS_TOKEN`. It reads AD ACC 6 (`act_1431743774796886`), SLD Ad Acc 1 (`act_2138674693666259`), and Pinnacle (`act_805669362399011`). Spend, Meta-reported revenue and purchases (the ad account's own 7-day click / 1-day view attribution, the same figures as Ads Manager), impressions, and clicks replace Triple Whale's copy of those fields. The pull also rewrites `data/meta_created.json` in the runner (date created and lifetime spend). Days older than 14 days are cached in `raw/meta_cache` between workflow runs.
 
 With no token, or if the API errors, the script removes its outputs and exits 0. The refresh continues and those metrics stay on Triple Whale.
 

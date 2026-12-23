@@ -1385,7 +1385,7 @@ export default function Dashboard() {
                 <div style={{ fontSize: 11, color: "#1e3a5f", lineHeight: 1.5 }}>
                   {launchSet ? (<>
                     <strong>How these are counted.</strong> A launch is a <strong>net-new concept</strong> (one Notion card number; ads without one count by name),
-                    placed in the month its first ad was <strong>created in Meta</strong> ("Date created", both ad accounts). Every published concept counts, spend or not;
+                    placed in the month its first ad was <strong>created in Meta</strong> ("Date created", all three ad accounts). Every published concept counts, spend or not;
                     variants, duplicates and later copies of the same concept are not counted again. Thresholds use the concept's total Meta-reported spend
                     (Ads Manager export through {manifest.launches_export_end}, plus Triple Whale spend after that).
                     <strong> Efficient</strong> = spent $1K+ and beat the account NCROAS ({(BASELINE.ncroas).toFixed(2)}x); months tagged <strong>META</strong> predate the Triple Whale window, so they have no Efficient figure.

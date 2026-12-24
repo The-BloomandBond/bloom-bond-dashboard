@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read the private SyncWith Win_rate sheet and refresh data/meta_created.json.
+"""Read the private SyncWith Win_rate_rolling sheet and refresh data/meta_created.json.
 
 The dashboard refresh calls this after the Meta pull. A successful Meta pull
 already writes each ad's own creation date, so the sheet is used only while
@@ -26,7 +26,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import win_rate_sheet
 
 SPREADSHEET_ID = "10gI8ywgjCygmBII6u5DBVrN2HqWkiOiUdKaGbHUoHcg"
-SHEET_RANGE = "Win_rate!A:D"
+SHEET_RANGE = "Win_rate_rolling!A:D"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly"
 
@@ -86,7 +86,7 @@ def download(token, dest):
     with urlreq.urlopen(req, timeout=120) as resp:
         values = json.load(resp).get("values") or []
     if len(values) < 2:
-        raise ValueError("Win_rate sheet returned no rows")
+        raise ValueError("Win_rate_rolling sheet returned no rows")
     dest.parent.mkdir(parents=True, exist_ok=True)
     with open(dest, "w", encoding="utf-8", newline="") as fh:
         csv.writer(fh).writerows(values)

@@ -31,7 +31,9 @@ With no token, or if the API errors, the script removes its outputs and exits 0.
 
 ### SyncWith Win_rate sheet
 
-Until a Meta token is available, new Win Rate launches come from the `Win_rate` tab of [FB/Google Raw Data-Emmanuel](https://docs.google.com/spreadsheets/d/10gI8ywgjCygmBII6u5DBVrN2HqWkiOiUdKaGbHUoHcg). `scripts/fetch_win_rate.py` reads that tab on each refresh and `scripts/win_rate_sheet.py` rebuilds the ads that are missing from the Meta seed. Those ads use ad set creation time. The Meta seed through 2026-10-24 is left unchanged.
+Until a Meta token is available, new Win Rate launches come from the `Win_rate_rolling` tab of [FB/Google Raw Data-Emmanuel](https://docs.google.com/spreadsheets/d/10gI8ywgjCygmBII6u5DBVrN2HqWkiOiUdKaGbHUoHcg). That tab is a SyncWith report for the last 30 days only. `scripts/fetch_win_rate.py` reads it on each refresh and `scripts/win_rate_sheet.py` adds ads that are not already stored. Ads that fall out of the 30-day window stay in the stored list. Those ads use ad set creation time. The Meta seed through 2026-10-24, and the Win Rate snapshot through 2026-12-23, stay in place.
+
+The older `Win_rate` tab does not need to keep refreshing. The dashboard already stored that history.
 
 The sheet is private. The job reads it as a Google service account:
 
@@ -41,7 +43,7 @@ The sheet is private. The job reads it as a Google service account:
 
 If the secret is missing, or the read fails, the refresh keeps the committed snapshot and still publishes. A successful Meta pull skips the sheet, because that pull already has each ad's own creation date.
 
-Keep the SyncWith report refreshing, with the end date rolling through today, and keep the columns `Account name`, `Ad Name`, `Ad set creation time`, and `Amount spent`.
+Point the SyncWith report at `Win_rate_rolling`, set its date range to the last 30 days, schedule that refresh, and keep the columns `Account name`, `Ad Name`, `Ad set creation time`, and `Amount spent`. Do not add `Day`. Spend after the date already stored for an ad comes from the dashboard's daily refresh.
 
 ### Hand-maintained `data/` snapshots
 
@@ -55,7 +57,7 @@ These files are committed. The hourly job does not push them back. A Meta pull, 
 | `mappings.json` | Dimension renames from the Data Clean Up tab. The browser loads this file from the repository on every visit (`raw.githubusercontent.com`) and applies it on top of the manifest. Save pushes it through the GitHub Contents API. |
 | `notion_attributes.json` | Snapshot of the Notion B&B Ads database. The build joins these attributes onto creatives. |
 | `meta_history.json` | One-off Ads Manager export (`scripts/meta_history.py`): launch month and spend from before the reporting window, used for win-rate cohorts. |
-| `meta_created.json` | Meta date created and lifetime spend. The committed file is the seed; a successful Meta pull refreshes it on the runner. Until then, each refresh rebuilds the newer ads from the SyncWith `Win_rate` sheet. Those ads use ad set creation time. |
+| `meta_created.json` | Meta date created and lifetime spend. The committed file is the seed; a successful Meta pull refreshes it on the runner. Until then, each refresh adds newer ads from the SyncWith `Win_rate_rolling` sheet. Those ads use ad set creation time. |
 
 Revenue / ROAS / purchases are Meta-reported, 7-day click / 1-day view. New-customer revenue, NCROAS, pixel revenue, and new-visitor share are the Triple Whale pixel. The default new-customer lens is Triple Attribution + Views, 7-day. A toggle switches those figures to Triple Attribution, lifetime.
 

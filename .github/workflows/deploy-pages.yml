@@ -59,6 +59,9 @@ jobs:
           TW_API_KEY: ${{ secrets.TW_API_KEY }}
           # Meta-direct pull (scripts/fetch_meta.py, run by fetch_tw_sql.py)
           META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
+          # Reads the private SyncWith Win_rate sheet (scripts/fetch_win_rate.py).
+          # If unset, the refresh keeps the committed Win Rate snapshot.
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
           # Encrypts the published data; the deploy fails without it.
           DASHBOARD_PASSWORD: ${{ secrets.DASHBOARD_PASSWORD }}
           # Key for public/data/mcp.json, the copy the Claude connector reads.

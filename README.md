@@ -29,9 +29,23 @@ That pull supplies pixel revenue and orders, new-customer revenue and orders, an
 
 With no token, or if the API errors, the script removes its outputs and exits 0. The refresh continues and those metrics stay on Triple Whale.
 
+### SyncWith Win_rate sheet
+
+Until a Meta token is available, new Win Rate launches come from the `Win_rate` tab of [FB/Google Raw Data-Emmanuel](https://docs.google.com/spreadsheets/d/10gI8ywgjCygmBII6u5DBVrN2HqWkiOiUdKaGbHUoHcg). `scripts/fetch_win_rate.py` reads that tab on each refresh and `scripts/win_rate_sheet.py` rebuilds the ads that are missing from the Meta seed. Those ads use ad set creation time. The Meta seed through 2026-10-24 is left unchanged.
+
+The sheet is private. The job reads it as a Google service account:
+
+1. In Google Cloud, enable the Google Sheets API and create a service account. Download its JSON key.
+2. Share the spreadsheet with the service account email as a viewer.
+3. Save the JSON key as the Actions secret `GOOGLE_SERVICE_ACCOUNT_JSON`.
+
+If the secret is missing, or the read fails, the refresh keeps the committed snapshot and still publishes. A successful Meta pull skips the sheet, because that pull already has each ad's own creation date.
+
+Keep the SyncWith report refreshing, with the end date rolling through today, and keep the columns `Account name`, `Ad Name`, `Ad set creation time`, and `Amount spent`.
+
 ### Hand-maintained `data/` snapshots
 
-These files are committed. The hourly job does not push them back, except that a Meta pull overwrites `meta_created.json` in the runner before the build (that copy is not committed).
+These files are committed. The hourly job does not push them back. A Meta pull, or the Win Rate sheet read, can overwrite `meta_created.json` on the runner before the build. That copy is not committed.
 
 | File | Role |
 | --- | --- |
@@ -41,7 +55,7 @@ These files are committed. The hourly job does not push them back, except that a
 | `mappings.json` | Dimension renames from the Data Clean Up tab. The browser loads this file from the repository on every visit (`raw.githubusercontent.com`) and applies it on top of the manifest. Save pushes it through the GitHub Contents API. |
 | `notion_attributes.json` | Snapshot of the Notion B&B Ads database. The build joins these attributes onto creatives. |
 | `meta_history.json` | One-off Ads Manager export (`scripts/meta_history.py`): launch month and spend from before the reporting window, used for win-rate cohorts. |
-| `meta_created.json` | Meta date created and lifetime spend. The committed file is the seed; a successful Meta pull refreshes it on the runner. Ads missing from that list can be added from the SyncWith `Win_rate` sheet with `scripts/win_rate_sheet.py`. Those added ads use ad set creation time. |
+| `meta_created.json` | Meta date created and lifetime spend. The committed file is the seed; a successful Meta pull refreshes it on the runner. Until then, each refresh rebuilds the newer ads from the SyncWith `Win_rate` sheet. Those ads use ad set creation time. |
 
 Revenue / ROAS / purchases are Meta-reported, 7-day click / 1-day view. New-customer revenue, NCROAS, pixel revenue, and new-visitor share are the Triple Whale pixel. The default new-customer lens is Triple Attribution + Views, 7-day. A toggle switches those figures to Triple Attribution, lifetime.
 
@@ -63,6 +77,7 @@ Settings → Secrets and variables → Actions. The workflow reads the names bel
 | --- | --- | --- |
 | `TW_API_KEY` | yes | Triple Whale SQL API. `fetch_tw_sql.py` exits if it is missing. |
 | `META_ACCESS_TOKEN` | for Ads Manager numbers | Meta Graph API. If it is unset, the job still succeeds and uses Triple Whale for spend and Meta-reported metrics. |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | for Win Rate after 24 Oct 2026 | JSON key of a Google service account that can view the SyncWith spreadsheet. If it is unset, the job keeps the committed Win Rate snapshot. |
 | `DASHBOARD_PASSWORD` | yes | Encrypts `public/data/latest.json` (PBKDF2-SHA256, AES-256-GCM). The same password unlocks the site. The deploy fails without it, so plaintext is not published. `generated_at` stays readable so the schedule gate can check freshness. |
 | `MCP_KEY` | no | 32 random bytes, base64url. Encrypts `public/data/mcp.json`, the copy a Claude connector reads. If unset, that file is skipped. |
 
@@ -92,7 +107,7 @@ npm run build    # writes dist/; this is the command CI runs
 `npm run dev` needs `public/data/latest.json`, which the fetch produces and git ignores. To refresh it on your machine:
 
 ```bash
-TW_API_KEY=... META_ACCESS_TOKEN=... python3 scripts/fetch_tw_sql.py --no-encrypt
+TW_API_KEY=... META_ACCESS_TOKEN=... GOOGLE_SERVICE_ACCOUNT_JSON=... python3 scripts/fetch_tw_sql.py --no-encrypt
 ```
 
 `--no-encrypt` leaves `latest.json` readable so the UI opens without the password. Omit the flag and set `DASHBOARD_PASSWORD` to encrypt the way CI does. `encrypt_data.py` installs the `cryptography` package if it is missing. Set `MCP_KEY` only when you want `mcp.json`.

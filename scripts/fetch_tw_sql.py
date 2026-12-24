@@ -145,6 +145,9 @@ def main():
         sys.exit("TW_API_KEY is not set")
     # Meta-direct pull first (no-op without META_ACCESS_TOKEN; never fails the refresh).
     subprocess.run([sys.executable, str(ROOT / "scripts" / "fetch_meta.py"), "--out", a.out])
+    # New Win Rate launches come from the SyncWith sheet until a Meta pull can
+    # supply each ad's own creation date. A failed sheet read keeps the snapshot.
+    subprocess.run([sys.executable, str(ROOT / "scripts" / "fetch_win_rate.py")])
 
     end = datetime.now(timezone.utc).date()
     start = max(date.fromisoformat(CLEAN_START), end - timedelta(days=MAX_DAYS - 1))

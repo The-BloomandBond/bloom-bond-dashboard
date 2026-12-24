@@ -432,8 +432,9 @@ def launch_records(ads, days, codes, legacy, notion):
     any of its ads, whether or not it ever spent. Ads added later from the
     SyncWith sheet use ad set creation time, and only when the concept is not
     already in the Meta list. Spend for the thresholds is the Meta-reported
-    spend in the export plus Triple Whale spend after it. Sheet ads already
-    carry their later Meta spend, so that spend is not added again."""
+    spend already stored for the ad, plus Triple Whale spend after the date
+    that stored spend covers. A rolling sheet cannot replace that stored spend,
+    because its Amount spent is only the recent window."""
     path = ROOT / "data" / "meta_created.json"
     if not path.exists():
         return [], None
@@ -459,6 +460,7 @@ def launch_records(ads, days, codes, legacy, notion):
         seed_ads.add((r["a"].replace("act_", ""), clean(r["n"])))
         t["c"] = min(t["c"], r["c"]); t["s"] += r["s"]; t["n"] += 1; t["names"].add(clean(r["n"]))
     sheet_ads = {(r["a"].replace("act_", ""), clean(r["n"])) for r in rows if r.get("src") == "adset"} - seed_ads
+    sheet_through = {}
     for r in rows:
         if r.get("src") != "adset":
             continue
@@ -467,12 +469,17 @@ def launch_records(ads, days, codes, legacy, notion):
         if not t["seed"]:
             t["c"] = min(t["c"], r["c"])
         t["s"] += r["s"]; t["n"] += 1; t["names"].add(clean(r["n"]))
+        key = (r["a"].replace("act_", ""), clean(r["n"]))
+        if key in sheet_ads:
+            sheet_through[key] = r.get("spend_through") or mc.get("sheet_end") or end
     out = []
     for k, t in g.items():
         rs = recs.get(k, [])
-        later = sum(x[1] for a in rs
-                    if (str(a.get("ad_account") or "").replace("act_", ""), clean(a.get("ad_name"))) not in sheet_ads
-                    for x in a["dd"] if x[0] in after)
+        later = 0.0
+        for a in rs:
+            key = (str(a.get("ad_account") or "").replace("act_", ""), clean(a.get("ad_name")))
+            cutoff = sheet_through.get(key, end)
+            later += sum(x[1] for x in a["dd"] if days[x[0]] > cutoff)
         tw_spend = sum(a["metrics"].get("nc_spend", a["metrics"]["spend"]) for a in rs)
         nc = sum(a["metrics"].get("nc_rev_adj") or a["metrics"]["nc_rev"] for a in rs)
         nc_life = sum((a["metrics"].get("nc_rev_life_adj") if a["metrics"].get("nc_rev_life_adj") is not None

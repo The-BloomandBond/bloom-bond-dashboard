@@ -431,25 +431,23 @@ def launch_records(ads, days, codes, legacy, notion):
     one record per net-new concept, dated by the earliest Meta "Date created" of
     any of its ads, whether or not it ever spent. Ads added later from the
     SyncWith sheet use ad set creation time, and only when the concept is not
-    already in the Meta list. Spend for the thresholds is the Meta-reported
-    spend already stored for the ad, plus Triple Whale spend after the date
-    that stored spend covers. A rolling sheet cannot replace that stored spend,
-    because its Amount spent is only the recent window."""
+    already in the Meta list. Spend for the thresholds is the same Triple Whale
+    spend the other tabs use, summed across every ad in the batch and every ad
+    account. The Meta export and the SyncWith sheet supply launch dates only."""
     path = ROOT / "data" / "meta_created.json"
     if not path.exists():
         return [], None
     mc = json.loads(path.read_text())
     end = mc["export_end"]
-    after = {i for i, d in enumerate(days) if d > end}
     recs = defaultdict(list)
     for a in ads:
         recs[a["batch_no"]].append(a)
-    g = defaultdict(lambda: {"c": "9999", "s": 0.0, "n": 0, "names": set(), "seed": False})
+    g = defaultdict(lambda: {"c": "9999", "n": 0, "names": set(), "seed": False})
     import name_map
     # Ads already dated by Meta keep that date. Sheet ads only date a concept
-    # that the Meta list does not already cover, and their sheet spend is the
-    # Meta spend after the export, so that spend is not added again from Triple Whale.
-    seed_ads, sheet_ads = set(), set()
+    # that the Meta list does not already cover. Spend is not taken from either
+    # list: a stored sheet row keeps the spend from the day it was first seen,
+    # and a later copy of the same ad name in a new ad set is ignored.
     rows = [r for r in mc["ads"] if not name_map.is_flexible(r["n"])]
     for r in rows:
         if r.get("src") == "adset":
@@ -457,10 +455,7 @@ def launch_records(ads, days, codes, legacy, notion):
         k = concept_key(r["n"], codes, legacy)
         t = g[k]
         t["seed"] = True
-        seed_ads.add((r["a"].replace("act_", ""), clean(r["n"])))
-        t["c"] = min(t["c"], r["c"]); t["s"] += r["s"]; t["n"] += 1; t["names"].add(clean(r["n"]))
-    sheet_ads = {(r["a"].replace("act_", ""), clean(r["n"])) for r in rows if r.get("src") == "adset"} - seed_ads
-    sheet_through = {}
+        t["c"] = min(t["c"], r["c"]); t["n"] += 1; t["names"].add(clean(r["n"]))
     for r in rows:
         if r.get("src") != "adset":
             continue
@@ -468,18 +463,13 @@ def launch_records(ads, days, codes, legacy, notion):
         t = g[k]
         if not t["seed"]:
             t["c"] = min(t["c"], r["c"])
-        t["s"] += r["s"]; t["n"] += 1; t["names"].add(clean(r["n"]))
-        key = (r["a"].replace("act_", ""), clean(r["n"]))
-        if key in sheet_ads:
-            sheet_through[key] = r.get("spend_through") or mc.get("sheet_end") or end
+        t["n"] += 1; t["names"].add(clean(r["n"]))
     out = []
     for k, t in g.items():
         rs = recs.get(k, [])
-        later = 0.0
-        for a in rs:
-            key = (str(a.get("ad_account") or "").replace("act_", ""), clean(a.get("ad_name")))
-            cutoff = sheet_through.get(key, end)
-            later += sum(x[1] for x in a["dd"] if days[x[0]] > cutoff)
+        # Same figure as the other tabs: Triple Whale spend for the batch,
+        # every ad and every ad account, including Pinnacle.
+        spend = sum(a["metrics"].get("spend") or 0 for a in rs)
         tw_spend = sum(a["metrics"].get("nc_spend", a["metrics"]["spend"]) for a in rs)
         nc = sum(a["metrics"].get("nc_rev_adj") or a["metrics"]["nc_rev"] for a in rs)
         nc_life = sum((a["metrics"].get("nc_rev_life_adj") if a["metrics"].get("nc_rev_life_adj") is not None
@@ -487,7 +477,6 @@ def launch_records(ads, days, codes, legacy, notion):
         top = max(rs, key=lambda a: a["metrics"]["spend"]) if rs else {}
         card = notion.get(k) or {}
         attr = lambda f: top.get(f) or card.get(f)
-        spend = t["s"] + later
         out.append({
             "batch_no": k, "ad_name": top.get("ad_name") or sorted(t["names"])[0],
             "date": t["c"][2:4] + t["c"][5:7] + t["c"][8:10], "launch_date": t["c"],

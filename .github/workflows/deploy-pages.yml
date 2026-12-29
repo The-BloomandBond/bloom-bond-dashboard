@@ -4,10 +4,14 @@ on:
   push:
     branches: [main]
   schedule:
-    # Checked hourly because GitHub drops / delays scheduled runs; the gate job
-    # below only rebuilds once the live data is more than 3.5 hours old, so the
-    # dashboard refreshes about every 4 hours even when some runs are skipped.
-    - cron: '23 * * * *'
+    # GitHub starts only a few of the scheduled runs, so there are four slots an
+    # hour at quiet minutes. The gate job below only rebuilds once the live data
+    # is more than 3.5 hours old; the other runs stop after a few seconds.
+    # Minutes are UTC, and the same clock minutes in New York.
+    - cron: '7 * * * *'
+    - cron: '22 * * * *'
+    - cron: '37 * * * *'
+    - cron: '52 * * * *'
   workflow_dispatch:
 
 permissions:

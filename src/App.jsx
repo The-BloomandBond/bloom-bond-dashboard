@@ -683,9 +683,10 @@ export default function Dashboard() {
   // Meta-reported revenue/orders on the Meta channel (see fetch_tw_sql.py);
   // "pixel" is TW as reported.
   const [ncLens, setNcLens] = useState("adjusted");
-  // Default stays Triple Attribution + Views, 7-day. The other option is the
-  // Triple Whale reporting default: Triple Attribution, lifetime.
-  const [ncModel, setNcModel] = useState("views7");
+  // Default is Triple Attribution, lifetime, the Triple Whale reporting view.
+  // 7-day + views stays available. The choice is not stored, so every page load
+  // starts on lifetime again.
+  const [ncModel, setNcModel] = useState("lifetime");
   const lifeOn = ncModel === "lifetime" && !!manifest?.has_nc_life;
   const lensOn = ncLens === "adjusted" && !!manifest?.has_nc_adj;
   const lensBaseline = manifest ? { ...manifest.baseline, ncroas: lifeOn
@@ -1182,7 +1183,7 @@ export default function Dashboard() {
             <span style={{ fontSize: 11, fontWeight: 700, color: "var(--bb-muted)", letterSpacing: 0.3 }}>NEW-CUSTOMER NUMBERS</span>
             {manifest.has_nc_life && (
               <div style={{ display: "flex", gap: 3, background: "#fff", border: "1px solid var(--bb-line)", borderRadius: 8, padding: 2 }}>
-                {[["views7", "7-day + views"], ["lifetime", "Triple Attribution, lifetime"]].map(([k, l]) => (
+                {[["lifetime", "Triple Attribution, lifetime"], ["views7", "7-day + views"]].map(([k, l]) => (
                   <button key={k} onClick={() => setNcModel(k)} style={{ padding: "4px 12px", border: "none", borderRadius: 6, cursor: "pointer", fontSize: 11, fontWeight: 600,
                     background: ncModel === k ? "var(--bb-brown)" : "transparent", color: ncModel === k ? "#fff" : "var(--bb-muted)" }}>{l}</button>
                 ))}
@@ -1386,9 +1387,8 @@ export default function Dashboard() {
                   {launchSet ? (<>
                     <strong>How these are counted.</strong> A launch is a <strong>net-new concept</strong> (one Notion card number; ads without one count by name),
                     placed in the month of its earliest launch date, across all three ad accounts. Through {manifest.launches_export_end} that date is the ad's Meta "Date created". After that, new ads use the <strong>ad set creation time</strong> from the SyncWith sheet, because the ad's own creation date is not in that sheet. Every published concept counts, spend or not;
-                    variants, duplicates and later copies of the same concept are not counted again. Thresholds use the concept's total Meta-reported spend
-                    (Ads Manager export through {manifest.launches_export_end}, plus later spend).
-                    <strong> Efficient</strong> = spent $1K+ and beat the account NCROAS ({(BASELINE.ncroas).toFixed(2)}x); months tagged <strong>META</strong> predate the Triple Whale window, so they have no Efficient figure.
+                    variants, duplicates and later copies of the same concept are not counted again. Thresholds use the same Triple Whale spend as the other tabs, summed across every ad in the batch and all three ad accounts.
+                    <strong> Efficient</strong> = spent $1K+ and beat the account NCROAS ({(lensBaseline?.ncroas ?? BASELINE.ncroas).toFixed(2)}x); months tagged <strong>META</strong> predate the Triple Whale window, so they have no Efficient figure.
                   </>) : (<>
                   <strong>How these are counted.</strong> A launch is a creative whose first-ever spend day falls inside the window and that is at least {manifest.mature_days ?? 14} days old,
                   so carry-over ads ({fmtNum(ads.filter(a => a.carry_over).length)}) and ads too new to judge ({fmtNum(ads.filter(a => !a.carry_over && a.mature === false).length)}) are left out.

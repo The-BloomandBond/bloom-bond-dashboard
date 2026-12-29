@@ -6,7 +6,7 @@ Ad-level Meta creative performance for Bloom & Bond. The app is React and Vite, 
 
 `vite.config.js` sets `base` to `/bloom-bond-dashboard/`. That path is the repository name, which is unchanged, so project Pages keeps serving the site there. The favicon in `index.html` uses Vite's `%BASE_URL%`, so it follows `base`.
 
-The date picker re-totals spend and the other metrics from daily rows. Win rates stay launch-cohort based. Visitors decrypt `data/latest.json` in the browser. The Data Clean Up tab renames dimension values and can push `data/mappings.json` to this repository with a GitHub token entered in the browser (stored only in that browser).
+The date picker re-totals spend and the other metrics from daily rows. Win rates stay launch-cohort based, and their spend is the same Triple Whale batch spend as the other tabs. New-customer numbers open on Triple Attribution, lifetime. The 7-day + views option stays available. Visitors decrypt `data/latest.json` in the browser. The Data Clean Up tab renames dimension values and can push `data/mappings.json` to this repository with a GitHub token entered in the browser (stored only in that browser).
 
 ## Data sources
 
@@ -19,7 +19,7 @@ The date picker re-totals spend and the other metrics from daily rows. Win rates
 - Shop: `6f36e3-2.myshopify.com`
 - Channel: `facebook-ads` (AD ACC 6, SLD Ad Acc 1, and Pinnacle)
 - Model and window, named in every query: `Triple Attribution + Views`, `7_days`. Without them the API returns lifetime rows.
-- A second pull stores `Triple Attribution` + `lifetime` new-customer numbers. The dashboard defaults to the 7-day model and can switch to the lifetime model used in reporting.
+- A second pull stores `Triple Attribution` + `lifetime` new-customer numbers. The dashboard defaults to that lifetime model, the same one used in reporting, and can switch to the 7-day model.
 
 That pull supplies pixel revenue and orders, new-customer revenue and orders, and visitors. It writes `raw/tw_ads.tsv`, `raw/tw_weekly.csv`, and `raw/tw_daily.csv`, then runs the build.
 
@@ -59,7 +59,7 @@ These files are committed. The hourly job does not push them back. A Meta pull, 
 | `meta_history.json` | One-off Ads Manager export (`scripts/meta_history.py`): launch month and spend from before the reporting window, used for win-rate cohorts. |
 | `meta_created.json` | Meta date created and lifetime spend. The committed file is the seed; a successful Meta pull refreshes it on the runner. Until then, each refresh adds newer ads from the SyncWith `Win_rate_rolling` sheet. Those ads use ad set creation time. |
 
-Revenue / ROAS / purchases are Meta-reported, 7-day click / 1-day view. New-customer revenue, NCROAS, pixel revenue, and new-visitor share are the Triple Whale pixel. The default new-customer lens is Triple Attribution + Views, 7-day. A toggle switches those figures to Triple Attribution, lifetime.
+Revenue / ROAS / purchases are Meta-reported, 7-day click / 1-day view. New-customer revenue, NCROAS, pixel revenue, and new-visitor share are the Triple Whale pixel. The default new-customer lens is Triple Attribution, lifetime. A toggle switches those figures to Triple Attribution + Views, 7-day.
 
 ## Dates
 
@@ -90,7 +90,7 @@ The token the Data Clean Up tab uses is not one of these secrets. It is a fine-g
 `.github/workflows/deploy-pages.yml`:
 
 - **Push to `main`** and **Run workflow** always fetch, build, and deploy.
-- **Schedule:** `23 * * * *` (hourly). GitHub delays or skips some scheduled runs, so the gate rebuilds only when the live `data/latest.json` `generated_at` is older than 3.5 hours (12600 seconds). In practice the site refreshes several times a day, not on a fixed 4-hour clock. The header shows the refresh time in New York time.
+- **Schedule:** four checks an hour, at minutes 7, 22, 37, and 52. Those cron minutes are UTC, and they are the same minutes in New York. GitHub delays or skips some scheduled runs, so the extra slots are there to get a run started. The gate rebuilds only when the live `data/latest.json` `generated_at` is older than 3.5 hours (12600 seconds). The other checks stop after a few seconds, so the Triple Whale pull still runs only when a rebuild is due. The header shows the refresh time in New York time.
 - That live URL is derived from `github.repository`: `https://<owner>.github.io/<repo>/data/latest.json`, with the owner and repo lowercased. A move to another owner updates the check without editing the workflow.
 - Node 22, `npm ci`, `npm run build`, then `actions/upload-pages-artifact` and `actions/deploy-pages`.
 - The build step sets `VITE_GITHUB_REPOSITORY` from `github.repository`. `vite.config.js` injects it as the owner/repo the Data Clean Up tab fetches and pushes. A local build that sets neither `VITE_GITHUB_REPOSITORY` nor `GITHUB_REPOSITORY` falls back to `The-BloomandBond/bloom-bond-dashboard`.
